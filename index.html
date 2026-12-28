@@ -1,0 +1,246 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700&display=swap" rel="stylesheet"><style>
+:root{--bg:#06222b;--card:#0c3340;--line:#1d5566;--ink:#eaf6f3;--bone:#e9dfc4;--hot:#ff5d73;--cy:#5ee6d0}
+*{box-sizing:border-box;margin:0}body{background:var(--bg);color:var(--ink);font:16px/1.7 "Tajawal",sans-serif}
+input,button{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10px 14px;background:var(--card);color:var(--ink)}
+button{cursor:pointer}button:hover,button.on{border-color:var(--cy)}:focus-visible{outline:2px solid var(--cy)}
+[hidden]{display:none!important}
+#auth{max-width:380px;margin:auto;min-height:100vh;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:20px}
+#auth h1{font-size:2.6rem;color:var(--bone)}.go{background:var(--cy);color:#032;font-weight:700}
+#stage{position:fixed;inset:0}canvas{display:block}
+.bar{position:fixed;top:12px;right:12px;left:12px;display:flex;flex-wrap:wrap;gap:8px}
+.panel{position:fixed;bottom:12px;right:12px;width:min(340px,calc(100% - 24px));max-height:45vh;overflow:auto;background:#0c3340ee;border:1px solid var(--line);border-radius:16px;padding:16px}
+.panel h2{color:var(--hot)}.panel button{display:block;width:100%;margin-top:8px}
+table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid var(--line);padding:10px;text-align:right;vertical-align:top;white-space:pre-line}
+body{background:radial-gradient(circle at 30% 20%,#11566a,var(--bg) 60%) fixed}
+#fx{position:fixed;inset:0;z-index:-1}
+#auth{min-height:0;height:max-content;margin:6vh auto;padding:28px;background:#0c3340aa;backdrop-filter:blur(10px);border:1px solid #5ee6d066;border-radius:24px;box-shadow:0 0 60px #5ee6d033;animation:rise .9s cubic-bezier(.2,.9,.3,1.2)}
+.go{box-shadow:0 0 22px #5ee6d088}
+@keyframes rise{from{opacity:0;translate:0 60px;scale:.9}}
+@media(prefers-reduced-motion:reduce){#auth{animation:none}}
+</style>
+<title>مختبر التشريح</title>
+<form id="auth"><h1>مختبر التشريح</h1><p>سجّل دخولك واستكشف جسم الإنسان.</p>
+<input id="name" placeholder="اسمك الكامل (للحساب الجديد)">
+<input id="email" type="email" placeholder="البريد الإلكتروني" required>
+<input id="pass" type="password" placeholder="كلمة السر (6 أحرف أو أكثر)" minlength="6" required>
+<button class="go">تسجيل الدخول</button><button type="button" id="up">إنشاء حساب</button>
+<button type="button" id="demo" hidden>تجربة بدون حفظ</button><p id="msg" role="status"></p></form>
+<main id="app" hidden><div id="stage"></div><div class="bar" id="bar"></div>
+<section class="panel"><div id="info"><h2>اضغط على أي عضو</h2><p>اسحب للدوران وقرّب بإصبعين أو بالعجلة.</p></div><div id="quiz"></div></section></main>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from "three";
+import {OrbitControls} from "three/addons/controls/OrbitControls.js";
+// الصق هون إعدادات مشروعك من Firebase (Project settings > Your apps)
+const firebaseConfig = { apiKey: "AIzaSyDIse-SiLX49Tvp9PkapCyhP8COe3SnQno", authDomain: "anatomy-3cae2.firebaseapp.com", projectId: "anatomy-3cae2", appId: "1:191687144480:web:4319b4c8513ffe58a23845" };
+const V = "https://www.gstatic.com/firebasejs/10.12.2/";
+const $=id=>document.getElementById(id);
+function start(save){
+const stage=document.getElementById("stage"), scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(40,innerWidth/innerHeight,.1,100); cam.position.set(0,.5,11);
+const ren=new THREE.WebGLRenderer({antialias:true,alpha:true}); ren.setPixelRatio(Math.min(devicePixelRatio,2)); ren.setSize(innerWidth,innerHeight); stage.append(ren.domElement);
+const ctl=new OrbitControls(cam,ren.domElement); ctl.enableDamping=true; ctl.autoRotate=true; ctl.autoRotateSpeed=.8;
+scene.add(new THREE.HemisphereLight(0xffffff,0x114455,2)); const sun=new THREE.DirectionalLight(0xffffff,2); sun.position.set(3,5,6); scene.add(sun);
+const layers={skin:new THREE.Group(),bones:new THREE.Group(),organs:new THREE.Group(),vessels:new THREE.Group(),nerves:new THREE.Group()}; scene.add(...Object.values(layers));
+const parts=[];
+const mat=(c,o=1)=>new THREE.MeshStandardMaterial({color:c,roughness:.45,transparent:o<1,opacity:o,depthWrite:o===1});
+function add(layer,geo,m,pos,scale=[1,1,1],name,text){
+  const x=new THREE.Mesh(geo,m); x.position.set(...pos); x.scale.set(...scale);
+  x.userData={name,text,home:x.position.clone(),base:x.scale.clone(),from:new THREE.Vector3((Math.random()-.5)*12,(Math.random()-.5)*12,(Math.random()-.5)*8)};
+  layers[layer].add(x); if(name)parts.push(x); return x;
+}
+const ball=new THREE.SphereGeometry(1,32,24);
+const limb=(layer,a,b,r,m,name,text)=>{const A=new THREE.Vector3(...a),B=new THREE.Vector3(...b),d=B.clone().sub(A);
+  const x=add(layer,new THREE.CapsuleGeometry(r,d.length(),6,16),m,A.clone().add(B).multiplyScalar(.5).toArray(),[1,1,1],name,text);
+  x.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());};
+const skin=mat(0x5ee6d0,.13), bone=mat(0xe9dfc4);
+add("skin",ball,skin,[0,2.9,0],[.55,.68,.58]);
+add("skin",ball,skin,[0,1.2,0],[1,1.25,.62]); add("skin",ball,skin,[0,-.1,0],[.82,.7,.55]);
+add("bones",ball,mat(0xe9dfc4,.35),[0,2.95,0],[.45,.52,.48],"الجمجمة","تحمي الدماغ وتشكّل هيكل الوجه.");
+for(let i=0;i<16;i++)add("bones",ball,bone,[0,2.25-i*.16,-.3],[.12,.06,.12],"العمود الفقري","يحمل الجسم ويحمي الحبل الشوكي.");
+for(let i=0;i<7;i++){const r=.55+Math.sin((i+1)/8*Math.PI)*.28;
+  const x=add("bones",new THREE.TorusGeometry(r,.035,8,48,Math.PI*1.7),bone,[0,1.95-i*.2,-.02],[1,.62,1],"القفص الصدري","أضلاع تحمي القلب والرئتين.");
+  x.rotation.set(Math.PI/2,0,-Math.PI*.35);}
+add("bones",new THREE.TorusGeometry(.48,.12,10,40),bone,[0,-.2,-.05],[1,.6,1],"الحوض","يربط العمود الفقري بالطرفين السفليين.").rotation.x=1.2;
+for(const s of [-1,1]){
+  for(const [a,b,r] of [[[.95,1.9],[1.35,.6],.24],[[1.35,.6],[1.6,-.7],.19],[[.45,-.3],[.52,-2.2],.33],[[.52,-2.2],[.55,-4],.23]]){
+    const p=[a[0]*s,a[1],0],q=[b[0]*s,b[1],0];
+    limb("skin",p,q,r,skin); limb("bones",p,q,.075,bone,"عظام الأطراف","العضد والساعد والفخذ والساق: دعامة الحركة.");}
+}
+add("organs",ball,mat(0xf2a0b5),[0,3.05,0],[.37,.3,.4],"الدماغ","مركز التحكم: التفكير والحركة والإحساس.");
+for(const s of [-1,1]){
+  add("organs",ball,mat(0xff8f8f,.85),[s*.42,1.5,0],[.3,.58,.28],"الرئتان","تبادل الأكسجين وثاني أكسيد الكربون.");
+  add("organs",ball,mat(0xb04a5a),[s*.38,.45,-.18],[.14,.24,.12],"الكلى","تصفّي الدم وتصنع البول.");}
+const heart=add("organs",ball,mat(0xe0203f),[.1,1.3,.22],[.22,.28,.2],"القلب","يضخ الدم لكل الجسم، حوالي 100 ألف نبضة يومياً.");
+add("organs",ball,mat(0x9c4a2f),[-.33,.78,.12],[.46,.24,.3],"الكبد","ينقي السموم ويصنع الصفراء ويخزن الطاقة.");
+add("organs",ball,mat(0xf0a35e),[.34,.66,.16],[.27,.22,.22],"المعدة","تهضم الطعام بالأحماض والإنزيمات.");
+const curve=new THREE.CatmullRomCurve3([...Array(40)].map((_,i)=>new THREE.Vector3(Math.sin(i*1.4)*.4,.4-i*.014,Math.cos(i*2)*.12+.1)));
+add("organs",new THREE.TubeGeometry(curve,300,.065,8),mat(0xe8b0a0),[0,0,0],[1,1,1],"الأمعاء","تمتص الغذاء والماء.");
+add("organs",ball,mat(0xf5d76e),[0,-.33,.15],[.18,.17,.16],"المثانة","تخزن البول.");
+const path=(layer,pts,r,c,name,text)=>add(layer,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(...p))),60,r,8),mat(c),[0,0,0],[1,1,1],name,text);
+for(const s of [-1,1]){
+  path("vessels",[[.1,1.3,.2],[0,1.9,.2],[s*.9,1.9,.1],[s*1.35,.6,.1],[s*1.6,-.7,.1]],.035,0xe0203f,"الشرايين","تنقل الدم من القلب إلى الجسم.");
+  path("vessels",[[0,1.2,.2],[s*.12,0,.15],[s*.55,-.6,.12],[s*.62,-2.2,.1],[s*.65,-4,.1]],.035,0x3f7be0,"الأوردة","ترجع الدم إلى القلب.");
+  path("nerves",[[0,2.8,-.25],[0,1.8,-.2],[s*.85,1.7,-.1],[s*1.25,.6,-.1],[s*1.5,-.7,-.1]],.022,0xffe45c,"الأعصاب","تنقل الإشارات بين الدماغ والجسم.");
+  path("nerves",[[0,1.8,-.2],[0,0,-.2],[s*.4,-.5,-.1],[s*.45,-2.2,-.1],[s*.48,-4,-.1]],.022,0xffe45c,"الأعصاب","تنقل الإشارات بين الدماغ والجسم.");}
+path("organs",[[0,2.5,.1],[0,2.1,.1],[0,1.75,.05]],.07,0xbfe9ff,"القصبة الهوائية","توصل الهواء إلى الرئتين.");
+add("organs",ball,mat(0xd9b26a),[.08,.38,0],[.34,.09,.1],"البنكرياس","يفرز الإنسولين وإنزيمات الهضم.");
+add("organs",ball,mat(0x7d3b6b),[.66,.7,-.08],[.12,.2,.11],"الطحال","يصفّي الدم ويساعد المناعة.");
+const ring=new THREE.Mesh(new THREE.TorusGeometry(1.9,.012,8,90),new THREE.MeshBasicMaterial({color:0x5ee6d0})); ring.rotation.x=Math.PI/2; scene.add(ring);
+
+const bar=document.getElementById("bar"); let explode=0,target=0,focus=new THREE.Vector3(),sel;
+const btn=(t,f,on)=>{const b=bar.appendChild(document.createElement("button"));b.textContent=t;b.classList.toggle("on",!!on);b.onclick=()=>f(b)};
+[["skin","الجلد"],["bones","الهيكل العظمي"],["organs","الأعضاء"],["vessels","الأوعية"],["nerves","الأعصاب"]].forEach(([k,t])=>btn(t,b=>{layers[k].visible=!layers[k].visible;b.classList.toggle("on")},true));
+btn("تفكيك الأجزاء",b=>{target=target?0:1;b.classList.toggle("on")});
+const ray=new THREE.Raycaster(); let down;
+let game=null, drag=null;
+const plane=new THREE.Plane(new THREE.Vector3(0,0,1),0), grab=new THREE.Vector3();
+const aim=e=>ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),cam);
+const say=(h,p)=>{const i=document.getElementById("info");i.innerHTML="<h2></h2><p></p>";i.children[0].textContent=h;i.children[1].textContent=p};
+btn("تحدي تركيب الأعضاء",()=>{
+  ctl.enabled=ctl.autoRotate=false; ctl.enableDamping=false; cam.position.set(0,.5,11); focus.set(0,0,0); ctl.target.set(0,0,0); sel=null; target=explode=0;
+  for(const [k,g] of Object.entries(layers))g.visible=k==="skin"||k==="organs";
+  const list=[...layers.organs.children].sort(()=>Math.random()-.5);
+  list.forEach((x,i)=>{const c=x.geometry.boundingSphere||(x.geometry.computeBoundingSphere(),x.geometry.boundingSphere);
+    const centre=c.center.clone().multiply(x.userData.base).add(x.userData.home);
+    const spot=new THREE.Vector3((i%2?1:-1)*1.55,2.8-Math.floor(i/2)*.8,.6);
+    x.userData.at=x.userData.home.clone().add(spot.sub(centre)); x.userData.done=false});
+  game={left:list.length,miss:0,from:Date.now()};
+  say("ركّب الأعضاء","اسحب كل عضو لمكانه الصحيح داخل الجسم.");
+});
+ren.domElement.style.touchAction="none";
+ren.domElement.onpointerdown=e=>{down=[e.clientX,e.clientY]; if(!game)return; aim(e);
+  const hit=ray.intersectObjects(layers.organs.children.filter(x=>!x.userData.done))[0];
+  if(hit&&ray.ray.intersectPlane(plane,grab)){drag=hit.object;drag.userData.off=drag.userData.at.clone().sub(grab);ren.domElement.setPointerCapture(e.pointerId);say(drag.userData.name,drag.userData.text)}};
+ren.domElement.onpointermove=e=>{if(!drag)return;aim(e);if(ray.ray.intersectPlane(plane,grab))drag.userData.at.copy(grab).add(drag.userData.off).setZ(drag.userData.home.z+.3)};
+ren.domElement.onpointerup=e=>{
+  if(game){ if(!drag)return; const u=drag.userData; drag=null;
+    if(Math.hypot(u.at.x-u.home.x,u.at.y-u.home.y)<.45){u.at.copy(u.home);u.done=true;game.left--;say("أحسنت ✅",u.name+" بمكانه الصحيح.")}
+    else{game.miss++;say("مش هون ❌","جرّب مكان ثاني لـ "+u.name)}
+    if(!game.left){const r=`${Math.round((Date.now()-game.from)/1000)} ثانية، ${game.miss} محاولات خاطئة`;
+      save(100,{q:"تركيب الأعضاء",answer:r,correct:true});say("خلصت التركيب 🎉",r);game=null;ctl.enabled=ctl.autoRotate=ctl.enableDamping=true;for(const g of Object.values(layers))g.visible=true;
+      for(const b of bar.children)b.classList.add("on")}
+    return}
+  if(Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return;
+  ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),cam);
+  const hit=ray.intersectObjects(parts.filter(p=>p.parent.visible))[0]; if(!hit)return;
+  sel=hit.object; ctl.autoRotate=false; focus.copy(sel.geometry.boundingSphere.center).multiply(sel.scale).add(sel.position);
+  const info=document.getElementById("info"); info.innerHTML="<h2></h2><p></p>";
+  info.children[0].textContent=sel.userData.name; info.children[1].textContent=sel.userData.text;
+};
+addEventListener("resize",()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)});
+const clock=new THREE.Clock(), calm=matchMedia("(prefers-reduced-motion: reduce)").matches, v=new THREE.Vector3();
+ren.setAnimationLoop(()=>{
+  const t=clock.getElapsedTime(), intro=calm?1:1-Math.pow(1-Math.min(t/2.8,1),3); explode+=(target-explode)*.05;
+  for(const g of Object.values(layers))for(const x of g.children){
+    const u=x.userData; v.copy(u.home); v.x*=1+explode*1.4; v.z+=explode*(g===layers.organs?1.3:g===layers.skin?-1.6:0);
+    if(game&&g===layers.organs)x.position.lerp(u.at,.35);else x.position.lerpVectors(u.from,v,intro);
+    x.scale.copy(u.base).multiplyScalar(x===sel?1+Math.sin(t*5)*.04:1);
+    if(u.name==="الرئتان")x.scale.multiplyScalar(1+Math.sin(t*1.6)*.06);
+  }
+  heart.scale.multiplyScalar(1+Math.pow(Math.max(0,Math.sin(t*7)),6)*.18);
+  ring.position.y=Math.sin(t*.7)*3.6-.4; ctl.target.lerp(focus,.05); ctl.update(); ren.render(scene,cam);
+});
+}
+
+if(location.hash==="#teacher"){
+document.getElementById("auth").parentNode.querySelectorAll("#auth,#app").forEach(e=>e.remove());
+document.title="لوحة الأستاذ";
+document.body.style.padding="20px";
+document.body.insertAdjacentHTML("beforeend",`<h1>لوحة الأستاذ</h1><p id="msg"></p>
+<button id="g">دخول بحساب Google</button><form id="f" hidden><input id="email" type="email" placeholder="بريد الأستاذ" required> <input id="pass" type="password" placeholder="كلمة السر" required> <button class="go">دخول</button></form>
+<div style="overflow-x:auto"><table id="t"></table></div>
+`);
+
+if(!cfg.apiKey){$("msg").textContent="اربط Firebase أولاً (شوف README).";throw 0}
+const {initializeApp}=await import(V+"firebase-app.js");
+const A=await import(V+"firebase-auth.js"), F=await import(V+"firebase-firestore.js");
+const app=initializeApp(cfg), auth=A.getAuth(app), db=F.getFirestore(app);
+const when=d=>d.at?d.at.toDate().toLocaleString("ar-JO"):"";
+const row=(cells,tag="td")=>{const r=$("t").insertRow();for(const c of cells){const e=document.createElement(tag);e.textContent=c;r.append(e)}};
+$("g").onclick=()=>A.signInWithPopup(auth,new A.GoogleAuthProvider()).catch(()=>$("msg").textContent="ما تم الدخول.");
+$("f").onsubmit=e=>{e.preventDefault();A.signInWithEmailAndPassword(auth,$("email").value,$("pass").value).catch(()=>$("msg").textContent="بيانات الدخول غلط.")};
+A.onAuthStateChanged(auth,async u=>{
+  if(!u)return;
+  try{
+    const list=await F.getDocs(F.collection(db,"students"));
+    $("g").hidden=true; $("t").replaceChildren(); $("msg").textContent="عدد الطلاب: "+list.size;
+    row(["الطالب","أوقات الدخول","شو حل"],"th");
+    for(const s of list.docs){
+      const get=async n=>(await F.getDocs(F.collection(db,"students",s.id,n))).docs.map(d=>d.data());
+      const logins=(await get("logins")).sort((a,b)=>b.at-a.at), ans=await get("answers");
+      row([(s.data().name||"")+"\n"+s.data().email, logins.map(when).join("\n"), ans.map(a=>(a.correct?"✅ ":"❌ ")+a.q+" ← "+a.answer).join("\n")]);
+    }
+  }catch(e){$("msg").textContent="هذا الحساب مش حساب الأستاذ."}
+});
+
+}else{
+const auth=document.getElementById("auth"), scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,100); cam.position.z=13;
+const ren=new THREE.WebGLRenderer({antialias:true,alpha:true}); ren.setPixelRatio(Math.min(devicePixelRatio,2)); ren.setSize(innerWidth,innerHeight);
+ren.domElement.id="fx"; document.body.prepend(ren.domElement);
+const dna=new THREE.Group(); scene.add(dna);
+const ball=new THREE.SphereGeometry(.17,16,12), glow=c=>new THREE.MeshBasicMaterial({color:c});
+const A=glow(0x5ee6d0), B=glow(0xff5d73), L=new THREE.LineBasicMaterial({color:0x8fbfc4,transparent:true,opacity:.45});
+for(let i=0;i<46;i++){const a=i*.38,y=(i-23)*.36;
+  const p=new THREE.Vector3(Math.cos(a)*2,y,Math.sin(a)*2), q=new THREE.Vector3(-p.x,y,-p.z);
+  for(const [v,m] of [[p,A],[q,B]]){const s=new THREE.Mesh(ball,m);s.position.copy(v);dna.add(s)}
+  dna.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p,q]),L));}
+const dust=new THREE.Points(new THREE.BufferGeometry().setAttribute("position",new THREE.Float32BufferAttribute(Array.from({length:2400},()=>(Math.random()-.5)*30),3)),new THREE.PointsMaterial({color:0x9ff5e8,size:.05}));
+scene.add(dust);
+let mx=0,my=0; const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
+addEventListener("pointermove",e=>{mx=e.clientX/innerWidth-.5;my=e.clientY/innerHeight-.5;
+  if(!calm&&e.pointerType==="mouse")auth.style.transform=`perspective(900px) rotateY(${mx*10}deg) rotateX(${-my*10}deg)`});
+addEventListener("resize",()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)});
+ren.setAnimationLoop(t=>{
+  if(auth.hidden){ren.setAnimationLoop(null);ren.domElement.remove();return}
+  const s=calm?0:t/1000;
+  dna.rotation.set(0,s*.5,.45); dna.position.x=innerWidth>800?-4.5:0; dust.rotation.y=s*.03;
+  cam.position.x+=(mx*3-cam.position.x)*.04; cam.position.y+=(-my*3-cam.position.y)*.04; cam.lookAt(0,0,0); ren.render(scene,cam);
+});
+let save=()=>{}, started=false;
+
+async function enter(){
+  $("auth").hidden=true; $("app").hidden=false;
+  if(started)return; started=true;
+  try{ start(save); }catch(e){ $("info").textContent="تعذّر تشغيل المجسم: "+e.message; }
+  quiz();
+}
+const Q=[["أي عضو يضخ الدم؟",["الكبد","القلب","الرئة"],1],
+ ["أين يتم تبادل الأكسجين؟",["الرئتان","المعدة","الكلى"],0],
+ ["أي عضو يصفّي الدم ويصنع البول؟",["البنكرياس","المثانة","الكلى"],2]];
+function quiz(i=0,score=0){
+  const box=$("quiz"); box.replaceChildren();
+  const add=(tag,t)=>{const e=box.appendChild(document.createElement(tag));e.textContent=t;return e};
+  if(i===0&&!score&&!box.dataset.go){const b=add("button","ابدأ الاختبار");b.onclick=()=>{box.dataset.go=1;quiz()};return}
+  if(i===Q.length){add("h2",`نتيجتك ${score} من ${Q.length}`);return}
+  const [q,opts,right]=Q[i]; add("h2",q);
+  opts.forEach((o,k)=>add("button",o).onclick=()=>{save(i,{q,answer:o,correct:k===right});quiz(i+1,score+(k===right))});
+}
+
+if(!cfg.apiKey){
+  $("msg").textContent="لسا ما ربطت Firebase (شوف README).";
+  $("demo").hidden=false; $("demo").onclick=enter; $("auth").onsubmit=e=>e.preventDefault();
+}else{
+  const {initializeApp}=await import(V+"firebase-app.js");
+  const A=await import(V+"firebase-auth.js"), F=await import(V+"firebase-firestore.js");
+  const app=initializeApp(cfg), auth=A.getAuth(app), db=F.getFirestore(app);
+  const fail=e=>$("msg").textContent="ما زبطت العملية، تأكد من البريد وكلمة السر. ("+e.code+")";
+  $("auth").onsubmit=e=>{e.preventDefault();A.signInWithEmailAndPassword(auth,$("email").value,$("pass").value).catch(fail)};
+  $("up").onclick=async()=>{
+    if(!$("name").value.trim()||!$("auth").reportValidity())return $("msg").textContent="اكتب اسمك وبريدك وكلمة السر.";
+    try{const c=await A.createUserWithEmailAndPassword(auth,$("email").value,$("pass").value);
+      await F.setDoc(F.doc(db,"students",c.user.uid),{name:$("name").value.trim(),email:c.user.email},{merge:true});}catch(e){fail(e)}
+  };
+  A.onAuthStateChanged(auth,async u=>{
+    if(!u)return;
+    const me=["students",u.uid];
+    save=(i,d)=>F.setDoc(F.doc(db,...me,"answers","q"+i),{...d,at:F.serverTimestamp()}).catch(()=>{});
+    enter();
+    await F.setDoc(F.doc(db,...me),{email:u.email},{merge:true});
+    await F.addDoc(F.collection(db,...me,"logins"),{at:F.serverTimestamp()});
+  });
+}
+
+}
+</script></html>
