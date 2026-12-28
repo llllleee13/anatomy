@@ -19,7 +19,7 @@ body{background:radial-gradient(circle at 30% 20%,#11566a,var(--bg) 60%) fixed}
 @media(prefers-reduced-motion:reduce){#auth{animation:none}}
 </style>
 <title>مختبر التشريح</title>
-<form id="auth"><h1>مختبر التشريح</h1><p>سجّل دخولك واستكشف جسم الإنسان.</p>
+<form id="auth" onsubmit="return false"><h1>مختبر التشريح</h1><p>سجّل دخولك واستكشف جسم الإنسان.</p>
 <input id="name" placeholder="اسمك الكامل (للحساب الجديد)">
 <input id="email" type="email" placeholder="البريد الإلكتروني" required>
 <input id="pass" type="password" placeholder="كلمة السر (6 أحرف أو أكثر)" minlength="6" required>
@@ -27,12 +27,18 @@ body{background:radial-gradient(circle at 30% 20%,#11566a,var(--bg) 60%) fixed}
 <button type="button" id="demo" hidden>تجربة بدون حفظ</button><p id="msg" role="status"></p></form>
 <main id="app" hidden><div id="stage"></div><div class="bar" id="bar"></div>
 <section class="panel"><div id="info"><h2>اضغط على أي عضو</h2><p>اسحب للدوران وقرّب بإصبعين أو بالعجلة.</p></div><div id="quiz"></div></section></main>
+<script>
+function report(t){var m=document.getElementById("msg");if(m)m.textContent="خطأ: "+t}
+addEventListener("error",function(e){report(e.message||"تعذّر تحميل ملف")},true);
+addEventListener("unhandledrejection",function(e){report(e.reason&&(e.reason.code||e.reason.message))});
+</script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 // الصق هون إعدادات مشروعك من Firebase (Project settings > Your apps)
 const firebaseConfig = { apiKey: "AIzaSyDIse-SiLX49Tvp9PkapCyhP8COe3SnQno", authDomain: "anatomy-3cae2.firebaseapp.com", projectId: "anatomy-3cae2", appId: "1:191687144480:web:4319b4c8513ffe58a23845" };
+const cfg = firebaseConfig;
 const V = "https://www.gstatic.com/firebasejs/10.12.2/";
 const $=id=>document.getElementById(id);
 function start(save){
@@ -226,7 +232,7 @@ if(!cfg.apiKey){
   const A=await import(V+"firebase-auth.js"), F=await import(V+"firebase-firestore.js");
   const app=initializeApp(cfg), auth=A.getAuth(app), db=F.getFirestore(app);
   const fail=e=>$("msg").textContent="ما زبطت العملية، تأكد من البريد وكلمة السر. ("+e.code+")";
-  $("auth").onsubmit=e=>{e.preventDefault();A.signInWithEmailAndPassword(auth,$("email").value,$("pass").value).catch(fail)};
+  $("auth").onsubmit=e=>{e.preventDefault();$("msg").textContent="جاري الدخول...";A.signInWithEmailAndPassword(auth,$("email").value,$("pass").value).catch(fail)};
   $("up").onclick=async()=>{
     if(!$("name").value.trim()||!$("auth").reportValidity())return $("msg").textContent="اكتب اسمك وبريدك وكلمة السر.";
     try{const c=await A.createUserWithEmailAndPassword(auth,$("email").value,$("pass").value);
