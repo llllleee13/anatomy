@@ -17,6 +17,9 @@ body{background:radial-gradient(circle at 30% 20%,#11566a,var(--bg) 60%) fixed}
 .go{box-shadow:0 0 22px #5ee6d088}
 @keyframes rise{from{opacity:0;translate:0 60px;scale:.9}}
 @media(prefers-reduced-motion:reduce){#auth{animation:none}}
+body:has(#auth:not([hidden])){background:radial-gradient(ellipse at 50% 45%,#1b1464,#07061f 55%,#000) fixed}
+body:has(#auth:not([hidden]))::after{content:"";position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(#0000 0 3px,#00e5ff0d 3px 4px)}
+#auth:not([hidden]){background:#0a0f3099;border-color:#00e5ff;box-shadow:0 0 40px #00e5ff66,0 0 90px #ff3df044}
 </style>
 <title>مختبر التشريح</title>
 <form id="auth" onsubmit="return false"><h1>مختبر التشريح</h1><p>سجّل دخولك واستكشف جسم الإنسان.</p>
@@ -194,6 +197,15 @@ for(let i=0;i<46;i++){const a=i*.38,y=(i-23)*.36;
   dna.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p,q]),L));}
 const dust=new THREE.Points(new THREE.BufferGeometry().setAttribute("position",new THREE.Float32BufferAttribute(Array.from({length:2400},()=>(Math.random()-.5)*30),3)),new THREE.PointsMaterial({color:0x9ff5e8,size:.05}));
 scene.add(dust);
+const neon=(c,o)=>({color:c,transparent:true,opacity:o,blending:THREE.AdditiveBlending,depthWrite:false});
+const floor=new THREE.GridHelper(80,60,0xff3df0,0x00e5ff), roof=floor.clone(); floor.position.y=-7; roof.position.y=9;
+for(const g of [floor,roof]){Object.assign(g.material,{transparent:true,opacity:g===floor?.55:.18});scene.add(g)}
+const holo=new THREE.Mesh(new THREE.IcosahedronGeometry(5,2),new THREE.MeshBasicMaterial({...neon(0x00e5ff,.12),wireframe:true})); dna.parent.add(holo);
+const rings=[0x00e5ff,0xff3df0,0x7c5cff].map((c,i)=>{const r=new THREE.Mesh(new THREE.TorusGeometry(5.6+i*.7,.035,8,140,Math.PI*(1.7-i*.25)),new THREE.MeshBasicMaterial(neon(c,.85)));scene.add(r);return r});
+const N=700, warp=new Float32Array(N*6), speed=[];
+for(let i=0;i<N;i++){const ang=Math.random()*6.283,rad=4+Math.random()*22,z=Math.random()*-80;
+  warp.set([Math.cos(ang)*rad,Math.sin(ang)*rad,z,Math.cos(ang)*rad,Math.sin(ang)*rad,z-1.4],i*6);speed.push(.15+Math.random()*.4)}
+const streaks=new THREE.LineSegments(new THREE.BufferGeometry().setAttribute("position",new THREE.BufferAttribute(warp,3)),new THREE.LineBasicMaterial(neon(0x9be8ff,.8))); scene.add(streaks);
 let mx=0,my=0; const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
 addEventListener("pointermove",e=>{mx=e.clientX/innerWidth-.5;my=e.clientY/innerHeight-.5;
   if(!calm&&e.pointerType==="mouse")auth.style.transform=`perspective(900px) rotateY(${mx*10}deg) rotateX(${-my*10}deg)`});
@@ -202,6 +214,10 @@ ren.setAnimationLoop(t=>{
   if(auth.hidden){ren.setAnimationLoop(null);ren.domElement.remove();return}
   const s=calm?0:t/1000;
   dna.rotation.set(0,s*.5,.45); dna.position.x=innerWidth>800?-4.5:0; dust.rotation.y=s*.03;
+  if(!calm){for(let i=0;i<N;i++){const k=i*6;let z=warp[k+2]+speed[i];if(z>14)z=-80;warp[k+2]=z;warp[k+5]=z-1.4-speed[i]*5}streaks.geometry.attributes.position.needsUpdate=true}
+  floor.position.z=roof.position.z=(s*5)%(80/60);
+  holo.position.x=dna.position.x; holo.rotation.set(s*.1,s*.15,0); holo.scale.setScalar(1+Math.sin(s*2)*.04);
+  rings.forEach((r,i)=>{r.position.x=dna.position.x;r.rotation.set(1.1+i*.5+Math.sin(s*.4+i)*.3,s*.2*(i+1),s*(i%2?-.6:.6))});
   cam.position.x+=(mx*3-cam.position.x)*.04; cam.position.y+=(-my*3-cam.position.y)*.04; cam.lookAt(0,0,0); ren.render(scene,cam);
 });
 let save=()=>{}, started=false;
